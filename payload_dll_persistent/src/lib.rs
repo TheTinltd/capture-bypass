@@ -35,7 +35,8 @@ use windows::Win32::{
         Threading::{CreateThread, GetCurrentProcessId, Sleep, THREAD_CREATION_FLAGS},
     },
     UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowThreadProcessId, SetWindowDisplayAffinity, WDA_NONE,
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
+        WDA_NONE,
     },
 };
 
@@ -77,13 +78,20 @@ static ORIGINAL_SWDA: AtomicPtr<c_void> = AtomicPtr::new(core::ptr::null_mut());
 /// Replacement for SetWindowDisplayAffinity.
 /// Forwards every call to the real function but always passes WDA_NONE,
 /// regardless of what the caller requested.
-unsafe extern "system" fn hooked_swda(hwnd: HWND, _affinity: u32) -> BOOL {
+unsafe extern "system" fn hooked_swda(hwnd: HWND, affinity: u32) -> BOOL {
     let orig = ORIGINAL_SWDA.load(Ordering::Relaxed);
     if orig.is_null() {
         return TRUE; // Shouldn't happen, but fail open
     }
     let real: unsafe extern "system" fn(HWND, u32) -> BOOL = core::mem::transmute(orig);
-    real(hwnd, 0 /* WDA_NONE */)
+    // Only force WDA_NONE on visible windows the user can actually capture.
+    // Hidden helper windows (e.g. auth/token handlers an app protects on purpose)
+    // keep the caller's requested affinity, so we don't surface them.
+    if IsWindowVisible(hwnd).as_bool() {
+        real(hwnd, 0 /* WDA_NONE */)
+    } else {
+        real(hwnd, affinity)
+    }
 }
 
 // ── DLL entry point ────────────────────────────────────────────────────────
@@ -305,7 +313,9 @@ unsafe extern "system" fn strip_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let target_pid = lparam.0 as u32;
     let mut owner: u32 = 0;
     GetWindowThreadProcessId(hwnd, Some(&mut owner));
-    if owner == target_pid {
+    // Match the one-shot payload: only strip visible windows, leaving hidden
+    // helper windows (e.g. protected auth/token handlers) untouched.
+    if owner == target_pid && IsWindowVisible(hwnd).as_bool() {
         let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
     }
     TRUE

@@ -25,7 +25,8 @@ use windows::{
             Threading::GetCurrentProcessId,
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, GetWindowThreadProcessId, SetWindowDisplayAffinity, WDA_NONE,
+            EnumWindows, GetWindowThreadProcessId, IsWindowVisible, SetWindowDisplayAffinity,
+            WDA_NONE,
         },
     },
 };
@@ -49,7 +50,10 @@ unsafe extern "system" fn strip_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let target_pid = lparam.0 as u32;
     let mut owner: u32 = 0;
     GetWindowThreadProcessId(hwnd, Some(&mut owner));
-    if owner == target_pid {
+    // Only strip windows the user can actually capture. Skipping hidden helper
+    // windows avoids stripping security-sensitive ones (e.g. an app's auth/token
+    // handler that it protects on purpose), which can surface them on screen.
+    if owner == target_pid && IsWindowVisible(hwnd).as_bool() {
         let _ = SetWindowDisplayAffinity(hwnd, WDA_NONE);
     }
     TRUE // keep enumerating
