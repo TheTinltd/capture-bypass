@@ -20,6 +20,11 @@ use std::{
     time::{Duration, Instant},
 };
 use winreg::{enums::*, RegKey};
+use std::os::windows::process::CommandExt;
+
+// Stops Windows from allocating a console window for spawned PowerShell helpers,
+// which otherwise flashes briefly before -WindowStyle Hidden can take effect.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 // Windows API
 use windows::Win32::{
@@ -1673,6 +1678,7 @@ impl eframe::App for App {
                     let _ = std::process::Command::new("powershell")
                         .args(["-NoProfile", "-WindowStyle", "Hidden",
                                "-Command", &script])
+                        .creation_flags(CREATE_NO_WINDOW)
                         .spawn();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
@@ -2038,6 +2044,7 @@ impl eframe::App for App {
                                 let _ = std::process::Command::new("powershell")
                                     .args(["-NoProfile", "-WindowStyle", "Hidden",
                                            "-Command", &script])
+                                    .creation_flags(CREATE_NO_WINDOW)
                                     .spawn();
                                 // Exit immediately — ViewportCommand::Close is async and
                                 // keeps the process alive long enough to lock the exe file,
@@ -3505,6 +3512,7 @@ fn send_toast(title: &str, body: &str) {
     let _ = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
                "-Command", &script])
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 }
 
@@ -3664,6 +3672,7 @@ fn sha256_of_file(path: &std::path::Path)
                 path.display()
             ),
         ])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()?;
     let hash = String::from_utf8(out.stdout)?.trim().to_lowercase();
     if hash.len() == 64 {
